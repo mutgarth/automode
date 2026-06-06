@@ -88,6 +88,10 @@ pub fn pid_path() -> PathBuf {
     automode_dir().join("automode.pid")
 }
 
+pub fn llama_pid_path() -> PathBuf {
+    automode_dir().join("llama-server.pid")
+}
+
 pub fn log_path() -> PathBuf {
     automode_dir().join("logs/decisions.log")
 }
