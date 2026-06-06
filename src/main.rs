@@ -47,14 +47,52 @@ async fn start_daemon() -> Result<()> {
 
 async fn stop_daemon() -> Result<()> {
     let pid_path = config::pid_path();
-    let pid_str = std::fs::read_to_string(&pid_path)
-        .map_err(|_| anyhow::anyhow!("automode is not running (no PID file)"))?;
-    let pid: u32 = pid_str.trim().parse()?;
-    #[cfg(unix)]
-    unsafe { libc::kill(pid as i32, libc::SIGTERM); }
-    std::fs::remove_file(&pid_path).ok();
-    println!("automode stopped (pid {})", pid);
+    let daemon_pid = std::fs::read_to_string(&pid_path)
+        .ok()
+        .and_then(|pid| pid.trim().parse::<u32>().ok());
+
+    if let Some(pid) = daemon_pid {
+        #[cfg(unix)]
+        unsafe {
+            libc::kill(pid as i32, libc::SIGTERM);
+        }
+        std::fs::remove_file(&pid_path).ok();
+    }
+
+    let cfg = config::load()?;
+    let stopped_llama = llama_process::stop_tracked_or_matching_server(
+        &cfg.llama_server_bin,
+        cfg.llama_server_port,
+    )?;
+
+    match (daemon_pid, stopped_llama.as_slice()) {
+        (Some(pid), []) => println!("automode stopped (pid {})", pid),
+        (Some(pid), llama_pids) => println!(
+            "automode stopped (pid {}, llama-server pid{})",
+            pid,
+            format_pid_list(llama_pids)
+        ),
+        (None, []) => return Err(anyhow::anyhow!("automode is not running (no PID file)")),
+        (None, llama_pids) => println!(
+            "automode daemon was not running; stopped llama-server pid{}",
+            format_pid_list(llama_pids)
+        ),
+    }
     Ok(())
+}
+
+fn format_pid_list(pids: &[u32]) -> String {
+    if pids.len() == 1 {
+        format!(" {}", pids[0])
+    } else {
+        format!(
+            "s {}",
+            pids.iter()
+                .map(u32::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    }
 }
 
 async fn print_status() -> Result<()> {
